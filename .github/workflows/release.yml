@@ -1,61 +1,85 @@
+name: Release
+
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'New version to release'
+        description: 'New version to release (for example 1.4.1)'
         required: true
+
+permissions: {}
+
 jobs:
   # SDK release is done from public master branch.
   confirm-master-branch:
     name: "Confirm release is run on master branch"
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - name: "Checkout"
-        uses: actions/checkout@v2
       - name: "Check Master Branch"
+        env:
+          REF: ${{ github.ref }}
         run: |
-          BRANCHNAME=${GITHUB_REF##*/}
-          echo "confirming branch name, branch name is:"
-          echo $BRANCHNAME
-          if [ $BRANCHNAME != "master" ]
-          then
-            echo "You can only run a release from the master branch, you are trying to run it from ${BRANCHNAME}"
+          if [ "$REF" != "refs/heads/master" ]; then
+            echo "You can only run a release from the master branch, you are trying to run it from $REF"
             exit 1
           fi
+      - name: "Validate version input"
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Version must look like 1.2.3 or 1.2.3-beta.1"
+            exit 1
+          fi
+
   build-test:
     name: "Build and Test"
     needs: confirm-master-branch
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: "Set up .NET 6 runtime for tests"
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '6.0.x'
       - name: "Install dependencies"
         run: dotnet restore
       - name: "Build"
         run: dotnet build --configuration Release --no-restore
       - name: "Test"
         run: dotnet test --no-restore --verbosity normal
+
   build-artifact:
     name: "Build Artifact and Release"
     needs: build-test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # NuGet Trusted Publishing exchanges the GitHub OIDC token for a short-lived API key
     steps:
       - name: "Git checkout"
-        uses: actions/checkout@v2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: master
-      - name: "Setup Nuget"
-        uses: nuget/setup-nuget@v1
-        with:
-          nuget-api-key: ${{ secrets.NUGET_API_KEY }}
-          nuget-version: '5.x'
+          persist-credentials: false
       - name: "Build Artifact"
         run: dotnet pack -o .
-      - name: "Ship to Nuget"
-        run: nuget push mParticle.Sdk.${{ github.event.inputs.version}}.nupkg -Source https://api.nuget.org/v3/index.json
-
-
-
-
-
-
+      - name: "NuGet login (Trusted Publishing)"
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: "Ship to NuGet"
+        env:
+          VERSION: ${{ inputs.version }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "mParticle.Sdk.${VERSION}.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json
