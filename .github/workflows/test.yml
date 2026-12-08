@@ -4,13 +4,22 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
 
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Set up .NET 6 runtime for tests
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: '6.0.x'
     - name: Install dependencies
       run: dotnet restore
     - name: Build
@@ -20,6 +29,6 @@ jobs:
 
   security-checks:
     name: "Security Lint Checks"
-    uses: mparticle/mparticle-workflows/.github/workflows/security-checks.yml@main
+    uses: mparticle/mparticle-workflows/.github/workflows/security-checks.yml@c18df610db935fec6c074b012e55dbd737ee14d7 # main as of 2026-12-08
     with:
       base_branch: "master"
