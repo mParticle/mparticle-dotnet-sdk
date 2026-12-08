@@ -59,6 +59,7 @@ jobs:
     name: "Build Artifact and Release"
     needs: build-test
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
       id-token: write # NuGet Trusted Publishing exchanges the GitHub OIDC token for a short-lived API key
@@ -74,7 +75,7 @@ jobs:
         id: nuget-login
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
-          user: ${{ secrets.NUGET_USER }}
+          user: rokt
       - name: "Ship to NuGet"
         env:
           VERSION: ${{ inputs.version }}
